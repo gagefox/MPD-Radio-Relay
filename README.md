@@ -25,7 +25,7 @@ mpd-radio-relay/
 └── README.md
 ```
 
-Local deployment files such as `unraid/`, `showpilot/`, `local/`, and `private/` are intentionally ignored by Git, because they may contain deployment-specific names, IP addresses, host paths, or URLs. The downloadable project also includes an **optional local-only Unraid template** in `unraid/my-RadioRelay.xml`; it is not intended to be published in the repository.
+Local deployment files such as `unraid/`, `showpilot/`, `local/`, and `private/` are intentionally ignored by Git, because they may contain deployment-specific names, IP addresses, host paths, or URLs. You can keep an optional Unraid template under `unraid/`; it stays local and is not included in the published repository.
 
 ## Publish with GitHub Actions
 
@@ -94,6 +94,8 @@ curl --max-time 5 -o /dev/null -w 'HTTP: %{http_code} | Bytes: %{size_download}\
 ```
 
 HTTP `200` with a nonzero byte count means the local relay is delivering data. `curl` commonly exits with a timeout after five seconds because the live stream is continuous.
+
+MPD may log `Failed to initialize io_uring: ... Operation not permitted` when the host or container blocks that optional feature. MPD falls back to regular file I/O, so this does not prevent radio playback. The included `mpd.conf` disables the unused WildMIDI decoder to avoid the separate missing `/etc/timidity/timidity.cfg` warning; rebuild or pull the updated image and recreate the container to apply that change. The `player: played` line can appear when playback ends or stops; check `mpc status` inside the container and use the HTTP check above to confirm that the relay is active and delivering data.
 
 | Symptom | What to check |
 |---|---|
