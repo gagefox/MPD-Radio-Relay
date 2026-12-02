@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Internet Radio Player</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 35rem; margin: 3rem auto; padding: 0 1rem; }
+    audio { width: 100%; }
+  </style>
+</head>
+<body>
+  <h1>Internet Radio</h1>
+  <p>Replace the source below with your radio relay's HTTP address.</p>
+  <audio controls preload="none">
+    <source src="http://localhost:8000/" type="audio/mpeg">
+    Your browser does not support HTML audio playback.
+  </audio>
+  <p>Browsers may require a tap to start audio with sound.</p>
+</body>
+</html>
