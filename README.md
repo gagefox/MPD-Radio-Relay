@@ -6,7 +6,8 @@ A lightweight, headless Docker container that receives an HTTP(S) internet-radio
 
 - No sound card, systemd, PipeWire, PulseAudio, or Docker Compose required.
 - HTTP MP3 listener output on TCP **8000**; MPD control is bound to container loopback only.
-- Configurable MP3 bitrate, connection limit, and playback retry interval.
+- Starts the upstream station when an HTTP listener connects and stops it after an idle timeout.
+- Configurable MP3 bitrate, connection limit, playback retry interval, and idle timeout.
 - Persistent MPD data is supported through an optional `/config` volume.
 - Works with Unraid's standard **Docker → Add Container** interface or other Docker hosts.
 - Supports `linux/amd64` and `linux/arm64` image builds via GitHub Actions.
@@ -48,6 +49,7 @@ Open **Docker → Add Container** and configure the image as you would any third
 | Container port | `8000/TCP` for HTTP MP3 listeners |
 | `STREAM_URL` variable | Required upstream station URL, e.g. `https://example.org/live.mp3` |
 | `STATION_NAME` variable | Optional log-friendly name such as `Station A` |
+| `IDLE_SECONDS` variable | Optional idle timeout; the default is 60 seconds |
 | Container path | `/config` (optional) |
 | Host path for `/config` | One **unique** persistent directory per station; e.g. `/mnt/user/appdata/radio-relay/station-a` |
 | Privileged / sound devices | Not required |
@@ -66,7 +68,8 @@ To run several stations, create additional Unraid containers using **the same im
 | `STATION_NAME` | No | `Internet Radio` | Friendly station name in logs. |
 | `STREAM_BITRATE_KBPS` | No | `128` | MP3 encoder bitrate, integer from 64 to 320. |
 | `MAX_LISTENERS` | No | `80` | Maximum connected HTTP clients, integer from 1 to 1000. |
-| `RETRY_SECONDS` | No | `20` | Interval for checking/restoring stopped playback, 5–600 seconds. |
+| `RETRY_SECONDS` | No | `20` | Interval for retrying stopped playback while listeners are connected, 5–600 seconds. |
+| `IDLE_SECONDS` | No | `60` | Stop the upstream stream after this many seconds with no HTTP listeners, 10–3600 seconds. |
 
 ### Docker CLI example (non-Unraid hosts)
 
@@ -90,18 +93,21 @@ Replace the sample upstream URL, image name, and host directory with real values
 docker logs --tail 80 radio-station-a
 
 # Check for an HTTP response and a growing audio stream:
-curl --max-time 5 -o /dev/null -w 'HTTP: %{http_code} | Bytes: %{size_download}\n' http://HOST_IP:8001/
+curl --max-time 12 -o /dev/null -w 'HTTP: %{http_code} | Bytes: %{size_download}\n' http://HOST_IP:8001/
 ```
 
-HTTP `200` with a nonzero byte count means the local relay is delivering data. `curl` commonly exits with a timeout after five seconds because the live stream is continuous.
+HTTP `200` with a nonzero byte count means the local relay is delivering data. `curl` commonly exits with a timeout after 12 seconds because the live stream is continuous. The test connection wakes an idle station; allow a few seconds for upstream audio to start.
 
-MPD may log `Failed to initialize io_uring: ... Operation not permitted` when the host or container blocks that optional feature. MPD falls back to regular file I/O, so this does not prevent radio playback. The included `mpd.conf` disables the unused WildMIDI decoder to avoid the separate missing `/etc/timidity/timidity.cfg` warning; rebuild or pull the updated image and recreate the container to apply that change. The `player: played` line can appear when playback ends or stops; check `mpc status` inside the container and use the HTTP check above to confirm that the relay is active and delivering data.
+The container plays a one-second local silence file to open MPD's HTTP listener, even if the station is unavailable at startup. It stores this 8 KB file in `/config/music/mpd-radio-relay-bootstrap.wav`. The upstream connection stops after `IDLE_SECONDS` with no listeners. A new HTTP connection starts the station again. MPD's control port stays private to the container. While idle, `mpc status` reports stopped and the container remains healthy; the health check tests MPD and its HTTP listening socket without opening a stream. Proxies and players must close their upstream HTTP connection when listeners leave. Avoid HTTP stream probes on a timer, since each probe wakes the station.
+
+MPD may log `Failed to initialize io_uring: ... Operation not permitted` when the host or container blocks that optional feature. MPD falls back to regular file I/O, so this does not prevent radio playback. The included `mpd.conf` disables the unused WildMIDI decoder to avoid the separate missing `/etc/timidity/timidity.cfg` warning; rebuild or pull the updated image and recreate the container to apply that change. The `player: played` line can appear when playback ends or stops, including intentional idle stops; check `mpc status` while a listener is connected and use the HTTP check above to confirm data is flowing.
 
 | Symptom | What to check |
 |---|---|
 | Container stops immediately | Missing or malformed `STREAM_URL`; inspect container logs. |
 | Container is healthy but client cannot connect | Docker network, IP assignment, port mapping, or firewall rules. |
 | Stream connects but is silent | Upstream source format/availability and MPD playback messages. |
+| Station never goes idle | An HTTP client or proxy may be keeping the stream connection open; inspect connected clients and disable proxy buffering for live audio. |
 | Listeners disconnect during use | Upstream station interruption, local network, or proxy timeout. |
 | Image pull is denied | GHCR package visibility or credentials. |
 
